@@ -1,10 +1,12 @@
 # 让 Claude chat 会用 cpr 邮箱
 
+[English](CHAT_SETUP.md) | **简体中文**
+
 ## 1. 先让它加载上（只需一次）
 
 Claude 桌面 App 只在启动时读 MCP 配置。**Cmd+Q 完全退出 Claude，再打开。**
 
-打开一个新对话，点输入框左下的「+」或工具图标，能看到 `cpr-mailbox`（7 个工具）就说明加载好了。看不到的话，看日志：`~/Library/Logs/Claude/mcp-server-cpr-mailbox.log`。日志里如果是 `Operation not permitted`，说明脚本放在了桌面/文稿/下载这类受保护的文件夹里，Claude 读不到；现在用的是 `~/Library/Application Support/agent-dock/cpr-mcp.py`，不受影响。
+打开一个新对话，点输入框左下的「+」或工具图标，能看到 `cpr-mailbox`（7 个工具）就说明加载好了。看不到的话，看日志：`~/Library/Logs/Claude/mcp-server-cpr-mailbox.log`。日志里如果是 `Operation not permitted`，说明脚本放在了桌面/文稿/下载这类受保护的文件夹里，Claude 读不到；`./install.sh` 会把它放到 `~/Library/Application Support/agent-dock/cpr-mcp.py`，就不受影响了。
 
 ## 2. 告诉它怎么走（复制下面这段）
 

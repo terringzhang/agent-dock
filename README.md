@@ -4,13 +4,13 @@
 
 A live dashboard and macOS desktop widget for [codex-provider-runtime](https://github.com/xukp20/codex-provider-runtime) (cpr). Each agent (Claude Code, Codex, Gemini/Antigravity, …) gets an icon in a vertical strip; hover over one to see its remaining quota. Whenever agents pass a message, a paper plane flies from sender to receiver and both light up in the same color. It also ships an MCP bridge so the Claude desktop app's Chat can send and receive cpr mail.
 
-![Panel: agent strip and message feed](docs/panel.png)
+![Demo: paper planes flying between agents, then the quota card on hover](docs/demo.png)
 
 | Hover for quota | Widget: paper plane | Widget: landing bubble |
 |---|---|---|
 | <img src="docs/hover.png" width="300"> | <img src="docs/widget-flight.png" width="200"> | <img src="docs/widget-bubble.png" width="200"> |
 
-The screenshots use demo mode's fake data: open `index.html` directly, or visit `http://127.0.0.1:8765/?demo`. The UI text is in Chinese; nicknames and labels live in `agents.json` and are easy to change.
+The animation and screenshots use demo mode's fake data: open `index.html` directly, or visit `http://127.0.0.1:8765/?demo`. The UI text is in Chinese; nicknames and labels live in `agents.json` and are easy to change.
 
 ## What's inside
 
@@ -81,7 +81,7 @@ Run `./install.sh` first, then add this under `mcpServers` in `~/Library/Applica
 
 **Quit the Claude desktop app fully with Cmd+Q and reopen it** for the config to take effect. Chat gets 7 tools (one-step inbox check, unread summary, list, read, send/reply, acknowledge, ring the inbox doorbell) and two ready-made prompts.
 
-Chat can't sit in the background waiting for a doorbell; it checks mail only when you ask. To make it reach for these tools on its own, paste the instruction block from [给Chat的说明.md](给Chat的说明.md) (Chinese) into your Claude personal preferences or Project instructions.
+Chat can't sit in the background waiting for a doorbell; it checks mail only when you ask. To make it reach for these tools on its own, paste the instruction block from [CHAT_SETUP.md](CHAT_SETUP.md) into your Claude personal preferences or Project instructions.
 
 ## Letting agents send and receive in the background (tested recipes)
 

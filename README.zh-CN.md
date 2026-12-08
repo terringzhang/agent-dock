@@ -4,13 +4,13 @@
 
 给 [codex-provider-runtime](https://github.com/xukp20/codex-provider-runtime)（cpr）配的可视化面板和 macOS 桌面挂件。左侧竖栏是各家 agent，鼠标悬停显示剩余额度；agent 之间传话时有一架纸飞机飞过去，收发双方用同一个颜色圈出来。另带一个 MCP 桥，让 Claude 桌面 App 的 Chat 也能用 cpr 收发信。
 
-![面板：竖栏图标和信息流](docs/panel.png)
+![演示：agent 之间飞纸飞机，最后悬停看额度](docs/demo.png)
 
 | 悬停看额度 | 桌面挂件：纸飞机 | 桌面挂件：落地气泡 |
 |---|---|---|
 | <img src="docs/hover.png" width="300"> | <img src="docs/widget-flight.png" width="200"> | <img src="docs/widget-bubble.png" width="200"> |
 
-截图用的是演示模式的假数据：双击 `index.html` 或打开 `http://127.0.0.1:8765/?demo` 就能看到。
+动图和截图用的都是演示模式的假数据：双击 `index.html` 或打开 `http://127.0.0.1:8765/?demo` 就能看到。
 
 ## 有什么
 
@@ -81,7 +81,7 @@ Claude Code 会把 `rate_limits.five_hour / seven_day` 传给状态栏脚本。�
 
 **Cmd+Q 完全退出 Claude 桌面 App 再打开**，配置才会生效。Chat 里会多 7 个工具（一步查信、未读摘要、列信、读信、写信/回信、签收、推门铃）和两个现成提示（「查信」「写信给三人组」）。
 
-Chat 不能在后台挂着等门铃，只在你问它时查信。想让它一听「查信」「跟龙娘说……」就自己用这些工具，把 [给Chat的说明.md](给Chat的说明.md) 里那段话贴进 Claude 的个人偏好或 Project 指令。
+Chat 不能在后台挂着等门铃，只在你问它时查信。想让它一听「查信」「跟龙娘说……」就自己用这些工具，把 [CHAT_SETUP.zh-CN.md](CHAT_SETUP.zh-CN.md) 里那段话贴进 Claude 的个人偏好或 Project 指令。
 
 ## 让 agent 在后台自己收发（实测过的写法）
 
