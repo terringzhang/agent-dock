@@ -1,0 +1,11 @@
+{
+  "agents": [
+    { "id": "claude", "nick": "小克大王", "tool": "Claude Code", "icon": "claude",
+      "match": ["claude", "opus", "小克"] },
+    { "id": "codex", "nick": "龙娘", "tool": "Codex", "icon": "codex",
+      "match": ["codex", "sol", "astra", "luna", "gpt", "龙娘"] },
+    { "id": "gemini", "nick": "哈基米大王", "tool": "Gemini · agy", "icon": "gemini",
+      "match": ["gemini", "agy", "antigravity", "neon", "哈基米"] }
+  ],
+  "channels": {}
+}

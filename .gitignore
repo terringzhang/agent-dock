@@ -1,0 +1,5 @@
+.DS_Store
+AgentDock.app/
+__pycache__/
+*.pyc
+*.log

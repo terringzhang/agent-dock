@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Dock · 额度与信息流</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#161920; --panel-2:#1c2029; --line:#262b36;
+    --text:#e7e9ee; --muted:#8a91a0; --dim:#5b6270;
+    --dock-w:76px;
+    --font: "PingFang SC","Hiragino Sans GB",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    --mono: "SF Mono",ui-monospace,Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.5 var(--font);overflow:hidden}
+
+  /* ---------- Dock ---------- */
+  .dock{
+    position:fixed; left:0; top:0; bottom:0; width:var(--dock-w);
+    background:linear-gradient(180deg,#13161c,#0f1115);
+    border-right:1px solid var(--line);
+    display:flex; flex-direction:column; align-items:center;
+    padding:18px 0 14px; gap:22px; z-index:10; overflow-y:auto; scrollbar-width:none;
+  }
+  .dock-title{font:600 10px/1 var(--mono);letter-spacing:.12em;color:var(--dim);text-transform:uppercase}
+  .agent{
+    position:relative; flex:none; width:48px; height:48px; border-radius:14px;
+    display:grid; place-items:center; cursor:default;
+    background:var(--c-bg); color:var(--c-fg);
+    box-shadow:0 0 0 1px rgba(255,255,255,.06) inset;
+    transition:transform .18s ease, box-shadow .25s ease, filter .25s;
+  }
+  .agent:hover{transform:translateX(2px) scale(1.04)}
+  .agent svg{width:26px;height:26px}
+  .agent .mono{font:700 17px/1 var(--font)}
+  .agent.offline{filter:grayscale(1) brightness(.6)}
+  .agent.limited .gauge{box-shadow:0 0 6px #f87171}
+  .gauge{position:absolute; left:6px; right:6px; bottom:-9px; height:3px; border-radius:2px; background:#2a2f3a; overflow:hidden}
+  .gauge i{display:block;height:100%;width:var(--pct,0%);background:var(--gauge-c,#4ade80);transition:width .6s ease}
+  .agent::after{
+    content:""; position:absolute; inset:-5px; border-radius:18px;
+    border:2px solid var(--flow,transparent); opacity:0; transition:opacity .25s;
+  }
+  .agent.flow::after{opacity:1; box-shadow:0 0 18px var(--flow)}
+  .pres{position:absolute;right:-3px;top:-3px;width:11px;height:11px;border-radius:50%;border:2px solid #0f1115;background:#4ade80;display:none}
+  .agent.armed .pres{display:block;box-shadow:0 0 6px #4ade80}
+  .agent.recent .pres{display:block;background:#94a3b8}
+  .agent.sending{animation:pulse .9s ease-in-out infinite}
+  .agent.catch{animation:catch .55s cubic-bezier(.3,1.6,.5,1)}
+  .flow-tag{
+    position:absolute; left:54px; top:50%; transform:translateY(-50%);
+    font:600 10px/1 var(--font); padding:3px 6px; border-radius:6px; white-space:nowrap;
+    background:var(--flow); color:#0f1115; opacity:0; pointer-events:none; transition:opacity .25s;
+  }
+  .agent.flow .flow-tag{opacity:1}
+  @keyframes pulse{0%,100%{box-shadow:0 0 0 0 var(--flow)}50%{box-shadow:0 0 0 7px transparent}}
+  @keyframes catch{0%{transform:scale(1)}40%{transform:scale(1.18)}100%{transform:scale(1)}}
+
+  .dock-foot{margin-top:auto;font:10px/1.3 var(--mono);color:var(--dim);text-align:center}
+  .live{width:7px;height:7px;border-radius:50%;background:#6b7280;margin:0 auto 6px}
+  .live.on{background:#4ade80;box-shadow:0 0 6px #4ade80}
+
+  /* ---------- Tooltip ---------- */
+  .tip{
+    position:fixed; left:calc(var(--dock-w) + 12px); width:260px; z-index:30;
+    background:var(--panel-2); border:1px solid var(--line); border-radius:12px;
+    padding:12px 14px; box-shadow:0 12px 40px rgba(0,0,0,.45);
+    opacity:0; transform:translateX(-6px); pointer-events:none; transition:opacity .15s, transform .15s;
+  }
+  .tip.show{opacity:1; transform:none}
+  .tip::before{content:"";position:absolute;left:-6px;top:var(--arrow,20px);width:10px;height:10px;background:var(--panel-2);border-left:1px solid var(--line);border-bottom:1px solid var(--line);transform:rotate(45deg)}
+  .tip h4{margin:0;font-size:14px;display:flex;align-items:center;gap:8px}
+  .tip .sub{color:var(--muted);font-size:12px;margin:2px 0 10px}
+  .dot{width:7px;height:7px;border-radius:50%;background:#4ade80;display:inline-block}
+  .dot.busy{background:#fbbf24}.dot.off{background:#6b7280}.dot.limited{background:#f87171}
+  .win{margin-top:9px}
+  .win.minor{opacity:.55}
+  .win-row{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+  .win-row b{color:var(--text);font:600 13px var(--mono)}
+  .bar{height:6px;border-radius:3px;background:#2a2f3a;margin-top:5px;overflow:hidden}
+  .bar i{display:block;height:100%;border-radius:3px;transition:width .4s}
+  .reset{font-size:11px;color:var(--dim);margin-top:3px}
+  .tip .none,.tip .note{font-size:12px;color:var(--dim)}
+  .tip .note{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
+
+  /* ---------- Main ---------- */
+  main{position:absolute; left:var(--dock-w); right:0; top:0; bottom:0; display:flex; flex-direction:column}
+  header{display:flex;align-items:center;gap:12px;padding:14px 22px;border-bottom:1px solid var(--line)}
+  header h1{font-size:15px;margin:0;font-weight:600;white-space:nowrap}
+  header .muted{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  @media (max-width:900px){header .muted{display:none}}
+  .controls{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+  button{
+    font:12px var(--font); color:var(--text); background:var(--panel-2);
+    border:1px solid var(--line); border-radius:8px; padding:6px 10px; cursor:pointer;
+  }
+  button:hover{border-color:#3a4150}
+  button.on{background:#25304a;border-color:#3d5280}
+  .feed{flex:1;overflow:auto;padding:18px 22px;display:flex;flex-direction:column;gap:10px}
+  .empty{color:var(--dim);font-size:13px;line-height:1.8;max-width:620px}
+  .empty code{font:12px var(--mono);background:var(--panel);padding:1px 5px;border-radius:4px;color:var(--muted)}
+  .msg{max-width:760px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;animation:rise .3s ease}
+  .msg.old{opacity:.6}
+  .msg .who{font-size:12px;color:var(--muted);margin-bottom:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .msg.handoff{border-left:3px solid var(--flow)}
+  .msg .body{word-break:break-word}
+  .name{font-weight:600;padding:0 5px;border-radius:5px}
+  .arrow{color:var(--dim)}
+  .via{font:10px var(--mono);color:var(--dim);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+  .plane-mini{width:13px;height:13px;color:var(--flow)}
+  @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+  #sky{position:fixed;inset:0;pointer-events:none;z-index:20}
+
+  /* ---------- 桌面挂件模式（?widget） ---------- */
+  body.widget, body.widget html{background:transparent}
+  body.widget main{display:none}
+  body.widget .dock{
+    top:8px; bottom:auto; left:8px; gap:20px; padding:14px 0 12px; width:68px;
+    background:rgba(17,19,25,.9); border:1px solid rgba(255,255,255,.08); border-radius:18px;
+    box-shadow:0 10px 30px rgba(0,0,0,.45); -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px);
+    overflow:visible;
+  }
+  body.widget .dock-title{cursor:grab; padding:2px 6px; user-select:none; -webkit-user-select:none}
+  body.widget .dock-foot{margin-top:0}
+  body.widget .agent{cursor:pointer}
+  body.widget .tip{left:90px}
+  body.widget.right .dock{left:auto; right:8px}
+  body.widget.right .tip{left:auto; right:90px}
+  body.widget.right .tip::before{left:auto; right:-6px; border-left:none; border-bottom:none; border-right:1px solid var(--line); border-top:1px solid var(--line)}
+  body.widget.right .flow-tag{left:auto; right:54px}
+  body.widget.right .pres{right:auto; left:-3px}
+  .bubble{
+    position:fixed; max-width:250px; z-index:25; pointer-events:none;
+    background:rgba(28,32,41,.96); border:1px solid var(--line); border-left:3px solid var(--flow);
+    border-radius:10px; padding:7px 10px; font-size:12px; line-height:1.45; color:var(--text);
+    box-shadow:0 8px 24px rgba(0,0,0,.4); animation:bubble 5s ease forwards;
+  }
+  .bubble b{color:var(--flow);font-weight:600}
+  .bubble .t{color:var(--muted);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  @keyframes bubble{0%{opacity:0;transform:translateX(var(--bx,-6px))}8%{opacity:1;transform:none}85%{opacity:1}100%{opacity:0}}
+</style>
+</head>
+<body>
+
+<nav class="dock" id="dock">
+  <div class="dock-title">Agents</div>
+  <div class="dock-foot"><div class="live" id="live" title="未连接后端"></div><span id="clock"></span></div>
+</nav>
+
+<div class="tip" id="tip"></div>
+<svg id="sky"></svg>
+
+<main>
+  <header>
+    <h1>信息流</h1>
+    <span class="muted" id="sub">悬停左侧图标看剩余额度 · agent 之间传话时会有纸飞机</span>
+    <div class="controls" id="controls"></div>
+  </header>
+  <section class="feed" id="feed"></section>
+</main>
+
+<script>
+/* 图标按 agents.json 里的 icon 字段取；不认识的身份用首字母 */
+const ICONS = {
+  claude:{ bg:'#2a1d17', fg:'#e08a63', svg:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l1.6 6.2L20 6l-4.4 4.8L22 12l-6.4 1.2L20 18l-6.4-2.2L12 22l-1.6-6.2L4 18l4.4-4.8L2 12l6.4-1.2L4 6l6.4 2.2z"/></svg>' },
+  codex:{ bg:'#1d2128', fg:'#e7e9ee', svg:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>' },
+  gemini:{ bg:'#171d33', fg:'#8fb2ff', svg:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c.6 5.4 4.6 9.4 10 10-5.4.6-9.4 4.6-10 10-.6-5.4-4.6-9.4-10-10 5.4-.6 9.4-4.6 10-10z"/></svg>' },
+  antigravity:{ bg:'#13261f', fg:'#5ee0a8', svg:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V5M6 11l6-6 6 6"/><path d="M5 20h14" opacity=".5"/></svg>' },
+};
+const GENERIC = ['#2b2440:#c4b5fd','#3a2430:#f9a8d4','#1f2f3a:#7dd3fc','#33301d:#fde68a','#1e3326:#86efac'];
+
+const FLOW_COLORS = ['#ffb547','#5eead4','#f472b6','#a78bfa','#facc15','#60a5fa'];
+let flowSeq = 0;
+
+const AGENTS = [];
+const state = {}, el = {};
+const $ = s => document.querySelector(s);
+const dock = $('#dock'), tip = $('#tip'), sky = $('#sky'), feed = $('#feed');
+
+function hash(s){ let h = 0; for (const c of s) h = (h*31 + c.codePointAt(0)) | 0; return Math.abs(h); }
+
+function addAgent(a){
+  if (el[a.id]) { Object.assign(agentOf(a.id), a); return; }
+  AGENTS.push(a);
+  const d = document.createElement('div');
+  d.className = 'agent offline';
+  const ic = ICONS[a.icon];
+  const [bg, fg] = ic ? [ic.bg, ic.fg] : GENERIC[hash(a.id) % GENERIC.length].split(':');
+  d.style.setProperty('--c-bg', bg);
+  d.style.setProperty('--c-fg', fg);
+  d.innerHTML = (ic ? ic.svg : `<span class="mono">${[...(a.nick || a.id)][0].toUpperCase()}</span>`)
+    + '<div class="gauge"><i></i></div><span class="flow-tag"></span><span class="pres"></span>';
+  dock.insertBefore(d, dock.querySelector('.dock-foot'));
+  el[a.id] = d;
+  state[a.id] = state[a.id] || { status:'offline', windows:[] };
+  d.addEventListener('mouseenter', () => showTip(a.id));
+  d.addEventListener('mouseleave', hideTip);
+  d.addEventListener('click', () => toNative({ type:'open' }));
+}
+
+const agentOf = id => AGENTS.find(a => a.id === id);
+const remainingOf = w => Math.max(0, 100 - (w.usedPercent ?? 0));
+const colorFor = pct => pct > 50 ? '#4ade80' : pct > 20 ? '#fbbf24' : '#f87171';
+
+function fmtReset(ts){
+  if (!ts) return '';
+  const ms = ts - Date.now();
+  if (ms <= 0) return '已重置（等待刷新）';
+  const m = Math.round(ms/60000), h = Math.floor(m/60), d = Math.floor(h/24);
+  if (d >= 1) return `${d} 天 ${h%24} 小时后重置`;
+  if (h >= 1) return `${h} 小时 ${m%60} 分后重置`;
+  return `${m} 分钟后重置`;
+}
+
+function renderGauge(id){
+  const s = state[id], e = el[id]; if (!e) return;
+  const g = e.querySelector('.gauge i');
+  e.classList.toggle('offline', s.status === 'offline');
+  e.classList.toggle('limited', s.status === 'limited');
+  if (!s.windows.length){ g.style.setProperty('--pct','0%'); return; }
+  const main = s.windows.filter(w => w.gauge !== false);
+  const pct = Math.min(...(main.length ? main : s.windows).map(remainingOf));
+  g.style.setProperty('--pct', Math.max(pct, 2) + '%');
+  g.style.setProperty('--gauge-c', colorFor(pct));
+}
+
+let tipFor = null;
+function showTip(id){
+  tipFor = id;
+  const a = agentOf(id), s = state[id];
+  const statusText = { idle:'可用', busy:'工作中', offline:'没有数据', limited:'额度用完' }[s.status] || s.status;
+  const dotCls = { busy:'busy', offline:'off', limited:'limited' }[s.status] || '';
+  const body = s.windows.length
+    ? s.windows.map(w => {
+        const r = remainingOf(w);
+        return `<div class="win${w.gauge === false ? ' minor' : ''}">
+          <div class="win-row"><span>${w.label}</span><b>剩 ${Math.round(r)}%</b></div>
+          <div class="bar"><i style="width:${r}%;background:${colorFor(r)}"></i></div>
+          <div class="reset">${fmtReset(w.resetsAt)}</div></div>`;
+      }).join('')
+    : `<div class="none">${a.icon === 'claude' ? '还没收到额度：需要装上 claude-statusline.py，Claude Code 刷新状态栏后才会有' :
+        a.icon === 'codex' ? '正在向 codex app-server 查询…' : a.icon === 'gemini' ? '正在跑 agy usage…' : '这个 agent 没有额度来源（可以往 quota 目录写 JSON）'}</div>`;
+  const p = presence[id];
+  const presLine = !p ? '' : p.state === 'armed'
+    ? `<div class="sub" style="color:#4ade80;margin-top:-6px">● 在线监听门铃${p.channels.length ? ' #' + p.channels.map(esc).join(' #') : ''}</div>`
+    : p.state === 'recent' ? `<div class="sub" style="margin-top:-6px">刚刚用过 cpr（${esc(p.name)}）</div>` : '';
+  tip.innerHTML = `<h4><span class="dot ${dotCls}"></span>${esc(a.nick)}</h4>
+    <div class="sub">${esc(a.tool || '')} · ${statusText}</div>${presLine}${body}${s.note ? `<div class="note">${esc(s.note)}</div>` : ''}`;
+  const r = el[id].getBoundingClientRect();
+  tip.classList.add('show');
+  const top = Math.max(10, Math.min(r.top - 6, innerHeight - tip.offsetHeight - 10));
+  tip.style.top = top + 'px';
+  tip.style.setProperty('--arrow', (r.top + r.height/2 - top - 5) + 'px');
+}
+function hideTip(){ tipFor = null; tip.classList.remove('show'); }
+
+/* ---------- 纸飞机 ---------- */
+const PLANE = 'M-11,-8 L13,0 L-11,8 L-6,0 Z M-6,0 L13,0';
+const ns = 'http://www.w3.org/2000/svg';
+
+function center(id){
+  const r = el[id].getBoundingClientRect();
+  return { x:r.left + r.width/2, y:r.top + r.height/2, right:r.right, left:r.left };
+}
+
+/* 二次贝塞尔：从发送方飞出，向右拱一个弧，落到接收方 */
+function flyPlane(from, to, color, delay, onLand){
+  const p0 = center(from), p2 = center(to);
+  const dist = Math.abs(p2.y - p0.y);
+  const bulge = 90 + dist * 0.55;
+  const p1 = { x: SIDE === 'right' ? p0.left - bulge : p0.right + bulge, y: (p0.y + p2.y)/2 + (p2.y > p0.y ? -30 : 30) };
+
+  const trail = document.createElementNS(ns, 'path');
+  Object.entries({ fill:'none', stroke:color, 'stroke-width':2, 'stroke-dasharray':'2 6', 'stroke-linecap':'round', opacity:.85 })
+    .forEach(([k,v]) => trail.setAttribute(k, v));
+  const plane = document.createElementNS(ns, 'path');
+  Object.entries({ d:PLANE, fill:color, stroke:'#0f1115', 'stroke-width':1, 'stroke-linejoin':'round' })
+    .forEach(([k,v]) => plane.setAttribute(k, v));
+  plane.style.filter = `drop-shadow(0 0 6px ${color})`;
+  plane.style.opacity = 0;
+  sky.append(trail, plane);
+
+  const B = t => ({ x:(1-t)**2*p0.x + 2*(1-t)*t*p1.x + t*t*p2.x, y:(1-t)**2*p0.y + 2*(1-t)*t*p1.y + t*t*p2.y });
+  const dB = t => ({ x:2*(1-t)*(p1.x-p0.x) + 2*t*(p2.x-p1.x), y:2*(1-t)*(p1.y-p0.y) + 2*t*(p2.y-p1.y) });
+  const ease = t => t<.5 ? 2*t*t : 1 - (-2*t+2)**2/2;
+  const dur = 1100 + dist * 1.2, t0 = performance.now() + delay;
+  const pts = [];
+
+  (function step(now){
+    if (now < t0) return requestAnimationFrame(step);
+    plane.style.opacity = 1;
+    const t = ease(Math.min(1, (now - t0) / dur));
+    const p = B(t), d = dB(Math.max(t, .001));
+    const ang = Math.atan2(d.y, d.x) * 180 / Math.PI;
+    const s = 0.7 + Math.sin(t * Math.PI) * 0.6;
+    plane.setAttribute('transform', `translate(${p.x},${p.y}) rotate(${ang}) scale(${s})`);
+    pts.push(p); if (pts.length > 28) pts.shift();
+    trail.setAttribute('d', 'M' + pts.map(q => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(' L'));
+    if (t < 1) requestAnimationFrame(step);
+    else {
+      plane.remove();
+      trail.animate([{opacity:.85},{opacity:0}], {duration:500}).onfinish = () => trail.remove();
+      burst(p2, color);
+      onLand();
+    }
+  })(performance.now());
+}
+
+function burst(p, color){
+  for (let i = 0; i < 8; i++){
+    const c = document.createElementNS(ns, 'circle');
+    c.setAttribute('r','2.5'); c.setAttribute('fill', color);
+    c.setAttribute('cx', p.x); c.setAttribute('cy', p.y);
+    sky.append(c);
+    const a = i / 8 * Math.PI * 2;
+    c.animate([
+      { transform:'translate(0,0)', opacity:1 },
+      { transform:`translate(${Math.cos(a)*30}px,${Math.sin(a)*30}px)`, opacity:0 }
+    ], { duration:520, easing:'cubic-bezier(.2,.7,.3,1)' }).onfinish = () => c.remove();
+  }
+}
+
+/* ---------- 高亮参与传递的 agent（计数，并发时不会提前熄灭） ---------- */
+const holds = {};
+function mark(id, color, label){
+  holds[id] = (holds[id] || 0) + 1;
+  el[id].style.setProperty('--flow', color);
+  el[id].querySelector('.flow-tag').textContent = label;
+  el[id].classList.add('flow');
+}
+function unmark(id){
+  if (--holds[id] <= 0){ holds[id] = 0; el[id].classList.remove('flow','sending'); }
+}
+
+const VERB = { mail:'写信', reply:'回复', broadcast:'广播', blocking:'阻塞求助', send:'派活', message:'传话',
+               ask:'提问', milestone:'里程碑', blocked:'卡住了', inbox:'门铃' };
+
+/* ---------- 挂件：和原生外壳通信 ---------- */
+const params = new URLSearchParams(location.search);
+const WIDGET = params.has('widget');
+let SIDE = params.get('side') === 'right' ? 'right' : 'left';
+const nativeBridge = window.webkit?.messageHandlers?.dock;
+const toNative = msg => { try { nativeBridge?.postMessage(msg); } catch {} };
+window.agentDockSetSide = side => { SIDE = side === 'right' ? 'right' : 'left'; document.body.classList.toggle('right', SIDE === 'right'); };
+if (WIDGET){
+  document.body.classList.add('widget');
+  document.documentElement.style.background = 'transparent';
+  agentDockSetSide(SIDE);
+  new ResizeObserver(() => toNative({ type:'size', h: Math.ceil(dock.getBoundingClientRect().height) + 16 })).observe(dock);
+  dock.querySelector('.dock-title').addEventListener('mousedown', e => { e.preventDefault(); toNative({ type:'dragStart' }); });
+}
+
+function showBubble(ev, to, color){
+  const target = el[to[0]]; if (!target) return;
+  const r = target.getBoundingClientRect();
+  const b = document.createElement('div');
+  b.className = 'bubble';
+  b.style.setProperty('--flow', color);
+  b.innerHTML = `<b></b><div class="t"></div>`;
+  b.querySelector('b').textContent = `${agentOf(ev.from).nick} → ${ev.kind === 'broadcast' ? '全员' : to.map(t => agentOf(t).nick).join('、')} · ${VERB[ev.kind] || ev.kind}`;
+  b.querySelector('.t').textContent = ev.text || '';
+  document.body.append(b);
+  const top = Math.max(6, Math.min(r.top - 4, innerHeight - b.offsetHeight - 6));
+  b.style.top = top + 'px';
+  if (SIDE === 'right'){ b.style.right = (innerWidth - r.left + 52) + 'px'; b.style.setProperty('--bx', '6px'); }
+  else b.style.left = (r.right + 52) + 'px';
+  setTimeout(() => b.remove(), 5000);
+}
+
+/* ---------- 对外接口 ---------- */
+function handoff(ev){
+  const { from, text = '', kind = 'message' } = ev;
+  const to = (Array.isArray(ev.to) ? ev.to : [ev.to]).filter(t => el[t] && t !== from);
+  if (!el[from] || !to.length) return;
+  const color = FLOW_COLORS[flowSeq++ % FLOW_COLORS.length];
+  if (ev.replay){ addFeed({ ...ev, to, color, old:true }); return; }
+  toNative({ type:'activity', ms: 1600 + to.length * 140 + 6000 });
+  mark(from, color, kind === 'broadcast' ? '广播' : '发送');
+  to.forEach(t => mark(t, color, '接收'));
+  el[from].classList.add('sending');
+  let landed = 0;
+  to.forEach((t, i) => flyPlane(from, t, color, i * 140, () => {
+    const e = el[t]; e.classList.remove('catch'); void e.offsetWidth; e.classList.add('catch');
+    if (++landed === to.length){
+      el[from].classList.remove('sending');
+      addFeed({ ...ev, to, color });
+      if (WIDGET) showBubble(ev, to, color);
+      setTimeout(() => { unmark(from); to.forEach(unmark); }, 2600);
+    }
+  }));
+}
+
+function updateQuota(id, patch){
+  if (!state[id]) state[id] = { status:'offline', windows:[] };
+  Object.assign(state[id], patch);
+  renderGauge(id);
+  if (tipFor === id) showTip(id);
+}
+
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+function nameChip(id, color){
+  return `<span class="name" style="color:${color};background:${color}22">${esc(agentOf(id).nick)}</span>`;
+}
+function addFeed(ev){
+  feed.querySelector('.empty')?.remove();
+  const { from, to, color } = ev;
+  const m = document.createElement('div');
+  m.className = 'msg handoff' + (ev.old ? ' old' : '');
+  m.style.setProperty('--flow', color);
+  const via = ev.via ? `<span class="via">${esc(ev.via)}${ev.scope ? ':' + esc(ev.scope) : ''}${ev.channel ? ' #' + esc(ev.channel) : ''}</span>` : '';
+  const time = new Date(ev.ts ? ev.ts * 1000 : Date.now()).toLocaleTimeString('zh-CN', { hour12:false });
+  const targets = ev.kind === 'broadcast' ? '<span class="name" style="color:' + color + '">全员</span>' : to.map(t => nameChip(t, color)).join(' ');
+  m.innerHTML = `<div class="who">
+      <svg class="plane-mini" viewBox="-12 -9 26 18"><path d="${PLANE}" fill="currentColor"/></svg>
+      ${nameChip(from, color)}<span class="arrow">→</span>${targets}
+      <span>${VERB[ev.kind] || esc(ev.kind)}</span>${via}
+      <span style="margin-left:auto;color:var(--dim)">${time}</span>
+    </div><div class="body"></div>`;
+  m.querySelector('.body').textContent = ev.text;
+  const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;
+  feed.append(m);
+  while (feed.children.length > 200) feed.firstChild.remove();
+  if (atBottom || !ev.old) feed.scrollTop = feed.scrollHeight;
+}
+
+const presence = {};
+function applyPresence(map){
+  for (const id of Object.keys(presence)) if (!map[id]) delete presence[id];
+  Object.assign(presence, map);
+  for (const id of Object.keys(el)){
+    el[id].classList.toggle('armed', presence[id]?.state === 'armed');
+    el[id].classList.toggle('recent', presence[id]?.state === 'recent');
+  }
+  if (tipFor) showTip(tipFor);
+}
+function onEvent(d){
+  if (d.type === 'presence') applyPresence(d.agents || {});
+  if (d.type === 'hello') d.agents.forEach(addAgent);
+  if (d.type === 'agent') addAgent(d.agent);
+  if (d.type === 'handoff' || d.type === 'agent-dock:handoff') handoff(d);
+  if (d.type === 'quota' || d.type === 'agent-dock:quota') updateQuota(d.id, d);
+}
+window.agentDock = { handoff, updateQuota, addAgent, agents: AGENTS };
+addEventListener('message', ev => ev.data && typeof ev.data === 'object' && onEvent(ev.data));
+
+/* ---------- 连接后端 ---------- */
+const served = location.protocol.startsWith('http');
+const demo = params.has('demo') || !served;
+
+function showEmpty(html){ if (!feed.children.length) feed.innerHTML = `<div class="empty">${html}</div>`; }
+
+if (served && !params.has('demo')){
+  const es = new EventSource(params.get('sse') || '/api/events');
+  es.onopen = () => { $('#live').classList.add('on'); $('#live').title = '已连接后端'; };
+  es.onerror = () => { $('#live').classList.remove('on'); $('#live').title = '后端断开，正在重连'; };
+  es.onmessage = e => { try { onEvent(JSON.parse(e.data)); } catch (err) { console.warn(err); } };
+  fetch('/api/info').then(r => r.json()).then(info => {
+    $('#sub').textContent = `cpr 总线 ${info.stateDir}`;
+    if (!WIDGET) showEmpty(info.stateExists
+      ? '还没有新的信息流。agent 之间用 <code>cpr mail send</code>、<code>cpr inbox push</code> 或 <code>cpr --external --as X send</code> 传话时，这里会出现纸飞机。'
+      : `cpr 状态目录 <code>${esc(info.stateDir)}</code> 还不存在：装好 cpr、第一次用 <code>cpr mail</code> / <code>inbox</code> 后会自动出现，不用重启。`);
+  }).catch(() => {});
+}
+
+/* ---------- 演示模式（直接双击打开文件，或 ?demo） ---------- */
+if (demo){
+  $('#sub').textContent = '演示模式：数据是假的。用 python3 server.py 启动才接真数据';
+  [{ id:'claude', nick:'小克大王', tool:'Claude Code', icon:'claude' },
+   { id:'codex', nick:'龙娘', tool:'Codex', icon:'codex' },
+   { id:'gemini', nick:'哈基米大王', tool:'Gemini · agy', icon:'gemini' }].forEach(addAgent);
+  const H = 3600e3;
+  updateQuota('claude', { status:'idle', windows:[
+    { label:'5 小时窗口', usedPercent:38, resetsAt:Date.now()+2.3*H }, { label:'本周', usedPercent:61, resetsAt:Date.now()+3.4*24*H } ]});
+  updateQuota('codex', { status:'idle', windows:[
+    { label:'5 小时窗口', usedPercent:82, resetsAt:Date.now()+0.7*H }, { label:'本周', usedPercent:44, resetsAt:Date.now()+5*24*H } ]});
+  updateQuota('gemini', { status:'offline', windows:[] });
+  const LINES = [
+    ['claude','codex','send','第 3 节的推导写完了，帮我只读审一遍 diff，重点看边界条件。','codex'],
+    ['codex','gemini','mail','test_parse 缺空输入用例 — 你那边能补一下吗？','mail'],
+    ['gemini','claude','reply','空输入用例补好了，顺手把命名统一成 snake_case。','mail'],
+    ['codex','claude','milestone','阶段 2 核验完成','inbox'],
+  ];
+  const fire = ([from, to, kind, text, via]) => handoff({ from, to:[to], kind, text, via });
+  const ctl = $('#controls');
+  LINES.slice(0, 3).forEach(l => {
+    const b = document.createElement('button');
+    b.textContent = `${agentOf(l[0]).nick} → ${agentOf(l[1]).nick}`;
+    b.onclick = () => fire(l); ctl.append(b);
+  });
+  const bc = document.createElement('button'); bc.textContent = '广播';
+  bc.onclick = () => handoff({ from:'claude', to:['codex','gemini'], kind:'broadcast', text:'SDK v2 切换通知：请各位切到新版本。', via:'mail' });
+  const auto = document.createElement('button'); auto.textContent = '自动演示';
+  let timer = null;
+  auto.onclick = () => { auto.classList.toggle('on'); if (timer){ clearInterval(timer); timer = null; return; }
+    timer = setInterval(() => fire(LINES[Math.random()*LINES.length|0]), 1800); };
+  ctl.append(bc, auto);
+}
+
+setInterval(() => {
+  $('#clock').textContent = new Date().toLocaleTimeString('zh-CN', { hour:'2-digit', minute:'2-digit', hour12:false });
+  if (tipFor) showTip(tipFor);
+}, 1000);
+</script>
+</body>
+</html>
